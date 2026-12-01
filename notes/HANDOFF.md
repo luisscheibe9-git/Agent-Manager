@@ -65,3 +65,14 @@ ead_state.before-baseline.json` (temporary).
 - The server refreshes its cache every 2 s; the page polls every 5 s. Actions patch the cache instantly and persist on a writer thread (`_QUEUE`). `render()` in `app.js` returns early when its signature is unchanged; include any new visible state in that signature.
 - Hooks, other tools or other chats' servers may hold port 8765 (a poster tool did once and caused 501 errors).
 - Tell Luis what is unverified; do not claim the real Claude/Codex apps accepted deep links.
+
+## Next task: macOS support (requested 2026-12-01, not started)
+Luis also uses a Mac and wants the app to work there. Windows-only pieces found:
+- `tray.py`: Chrome path `C:\Program Files\...` (`CHROME`), `pythonw`, single-instance mutex, `--app` window launch; Mac Chrome is `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. pystray works on macOS but must run on the main thread.
+- `taskbar.py`: Windows badge/window helpers (ctypes/win32). Needs a macOS stub or a Dock/menu-bar badge (pystray title or icon overlay).
+- `inbox.py`: `claude_links()` only searches Windows Claude-Data folders. macOS Claude app data is likely under `~/Library/Application Support/Claude/` (claude-code-sessions); verify on the Mac. `boot_time()` and `lp()` are Windows-guarded (fine). `~/.claude/projects` and `~/.codex/sessions` are the same on macOS.
+- `dashboard.py`: `resume` opens PowerShell (`claude --resume`); Mac needs Terminal via `osascript`/`open -a Terminal`. Check other `os.name` branches.
+- Startup: `install-startup.ps1` / Task Scheduler. Mac needs a LaunchAgent plist (`~/Library/LaunchAgents/...`, RunAtLoad + KeepAlive) and an install script.
+- `black_launcher.py` has Windows paths; `test_inbox.py` has Windows-only tests (skip on non-Windows).
+- Each machine has its own chats and list; no sync between Windows and Mac (cloud view is parked).
+Done means: tests pass on both, a `install-mac.sh`, README section, and Luis runs it on the Mac (cannot be verified from Windows).
