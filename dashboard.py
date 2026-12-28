@@ -10,13 +10,16 @@ import queue
 import threading
 
 import inbox
+import summaries
 import t3_sessions
 from catalog import Catalog
 
 T3_PATH = re.compile(r"[\\/]\.t3[\\/]")  # chats started inside T3 Code (scratch/worktree folders)
+# Folders the apps make for a chat with no project; their names come from the prompt or a random id.
+SCRATCH = re.compile(r"[\\/]Documents[\\/]Codex[\\/]\d{4}-\d\d-\d\d[\\/][^\\/]+$|[\\/]scratch-\d{4}-\d\d-\d\d-[0-9a-f]+$", re.I)
 DEFAULTS = {"reminders_enabled": True, "reminder_delay_seconds": 180,
             "keep_taskbar": True, "settle_days": 7, "group_by_project": True,
-            "five_hour_limit_tokens": 0}
+            "five_hour_limit_tokens": 0, "summary_model": "terra"}
 
 
 def settings():
@@ -32,6 +35,9 @@ def update_settings(values):
         if isinstance(DEFAULTS[key], bool):
             if not isinstance(value, bool):
                 raise ValueError("Expected true or false")
+        elif key == "summary_model":
+            if value not in summaries.MODELS:
+                raise ValueError("Unknown summary model")
         elif not isinstance(value, int) or isinstance(value, bool):
             raise ValueError("Expected a whole number")
         if key == "reminder_delay_seconds" and not 60 <= value <= 86400:
@@ -85,6 +91,7 @@ def start_refresher():
         _CACHE["data"] = snapshot()
         threading.Thread(target=_refresher, daemon=True).start()
         threading.Thread(target=_writer, daemon=True).start()
+        summaries.start(cached_snapshot, _WAKE.set)
 
 
 def cached_snapshot():
@@ -231,6 +238,7 @@ def snapshot():
         ideas = db.get("ideas", [])
         snoozes = db.get("snoozes", {})
         order_list = db.get("chat_order", [])
+        ai_saved = db.get("ai_summaries", {}) if prefs["summary_model"] != "off" else {}
     positions = {sid: n for n, sid in enumerate(order_list)}
     t3 = t3_sessions.scan(inbox.HOME)
     rows = []
@@ -257,9 +265,18 @@ def snapshot():
             state = "read" if is_read else "unread"
         folder = (cwd or "").rstrip("/\\")
         project = re.split(r"[/\\]", folder)[-1] if folder else "No project"
+        project_key = os.path.normcase(folder) or "__none__"
+        if SCRATCH.search(folder):
+            project, project_key = source + " chat", "__scratch_" + source.lower() + "__"
+        ai = ai_saved.get(sid)
+        if not extra.get("named", True):  # a name from the app (or from Luis) always wins
+            title = ai["title"] if ai else inbox.drop_links(title)
+        if ai and ai["key"] != summaries.key_of(last):
+            ai = None  # there is a newer answer; show it until it has its own summary
         rows.append({"id": sid, "source": source, "title": title, "cwd": cwd or "",
-                     "project": project, "project_key": os.path.normcase(folder) or "__none__",
+                     "project": project, "project_key": project_key,
                      "updated_at": mt, "activity": version, "last": last or "",
+                     "ai": {"summary": ai["summary"], "action": ai["action"]} if ai else None,
                      "state": state, "read": is_read, "pinned": sid in pins,
                      "done_at": decision.get("done_at", 0) if is_read else 0,
                      "order": positions.get(sid, -1),

@@ -6,7 +6,7 @@ Read NOTES.md before continuing. Run python black_launcher.py --open or inbox.ba
 
 T3 detection reads native-session metadata without changing T3; imported chats are included. Unreadable T3 metadata keeps chats visible.
 
-Checks: python -m unittest -q test_inbox test_dashboard test_black_launcher test_t3_sessions test_todo (43tests); node --check web/app.js. Use D:/agent manager/.venv/Scripts/python.exe on this machine; system python is a Store stub.
+Checks: python -m unittest -q test_inbox test_dashboard test_black_launcher test_t3_sessions test_todo test_summaries (67 tests); node --check web/app.js. Use D:/agent manager/.venv/Scripts/python.exe on this machine; system python is a Store stub.
 
 Isolated QA scripts: tools/qa_fixture.py, tools/qa_update.py, tools/qa_t3.py. See NOTES.md for environment/path details. Evidence: notes/TEST_REPORT.md and notes/screenshots/todo-*.jpg.
 

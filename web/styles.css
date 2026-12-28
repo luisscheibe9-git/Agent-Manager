@@ -194,3 +194,7 @@ nav{align-items:center}
 .row-project{color:hsl(var(--hue) 75% 66%)}
 .down-btn{height:42px;width:46px;padding:0;font-size:19px;line-height:1;color:var(--muted);background:transparent}
 .down-btn:hover{color:var(--fg)}
+.snippet.ai{display:block;padding-right:120px;color:#c9c9d1;font-size:14px;line-height:1.45}
+.snippet.ai p{margin:0}
+.snippet.ai .next{margin-top:5px;color:#f0f0f4}
+.snippet.ai .next b{color:#30d158;font-weight:650;margin-right:5px}

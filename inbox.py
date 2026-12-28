@@ -100,6 +100,20 @@ def log(msg):
 
 
 ATTACHMENT = re.compile(r"\[(?:File|Image|Attachment)[^\]]*\]")
+LINK = re.compile(r"\[([^\]]*)\]\([^)\s]*\)")
+URL = re.compile(r"https?://\S+")
+# Bumping this re-reads every transcript, which drops usage buckets older than 60 days and so skews the
+# 5-hour limit estimate. Prefer a default for a missing new field.
+PARSER_VERSION = 9
+
+
+def drop_links(text):
+    """Markdown links become their label and bare URLs go away, unless nothing else is left."""
+    rest = " ".join(URL.sub(" ", LINK.sub(r"\1 ", text)).split())
+    if rest:
+        return rest
+    url = URL.search(text)
+    return re.sub(r"^https?://(?:www\.)?|[\])].*$", "", url.group(0)) if url else text
 
 
 def clean_title(text):
@@ -115,7 +129,7 @@ def clean_title(text):
     text = " ".join(text.split())
     rest = ATTACHMENT.sub("", text).strip(" ;")
     if rest:
-        return rest[:80]
+        return drop_links(rest)[:80]
     m = re.search(r"\[(?:File|Image): ([^;\]]+)", text)
     return ("(attachment) " + m.group(1))[:80] if m else text[:80]
 
@@ -154,12 +168,15 @@ def codex_metadata():
             from pathlib import Path
             with closing(sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
                 columns = {row[1] for row in db.execute("PRAGMA table_info(threads)")}
-                wanted = [c for c in ("id", "title", "cwd", "archived", "git_branch", "git_origin_url", "tokens_used", "source", "thread_source") if c in columns]
+                wanted = [c for c in ("id", "name", "title", "cwd", "archived", "git_branch", "git_origin_url", "tokens_used", "source", "thread_source") if c in columns]
                 if "id" not in wanted:
                     continue
                 for values in db.execute("SELECT " + ",".join(wanted) + " FROM threads"):
                     row = dict(zip(wanted, values))
-                    meta.setdefault(row["id"], {}).update(row)
+                    known = meta.setdefault(row["id"], {})
+                    if "name" in row:  # current Codex: `title` is only the raw first message
+                        row["title"] = row["name"] or known.get("title")
+                    known.update(row)
             break
         except (sqlite3.Error, OSError):
             continue
@@ -177,7 +194,7 @@ def scan_claude(cutoff, catalog=None):
         if mt < cutoff:
             continue
         cached = catalog.cached_file(p, stat) if catalog else None
-        if cached and cached.get("parser_version") != 9:
+        if cached and cached.get("parser_version") != PARSER_VERSION:
             cached = None
         if cached is None:
             extra = telemetry.empty()
@@ -210,8 +227,8 @@ def scan_claude(cutoff, catalog=None):
             if not (title or first_user or last):
                 continue  # empty/locked/partially written source: retain the saved entry
             cached = {"title": app_title(title, clean_title(first_user or "(untitled)")),
-                      "last": (last or "")[:16000], "cwd": cwd, "role": role,
-                      "extra": telemetry.finish(extra), "parser_version": 9}
+                      "last": (last or "")[:16000], "cwd": cwd, "role": role, "named": bool(title),
+                      "extra": telemetry.finish(extra), "parser_version": PARSER_VERSION}
             if catalog:
                 catalog.cache_file(p, stat, cached)
         sid = os.path.basename(p)[:-6]
@@ -220,7 +237,8 @@ def scan_claude(cutoff, catalog=None):
             continue
         meta = meta or {}
         mt = (meta.get("lastTurnEdgeAt") or meta.get("lastActivityAt") or mt * 1000) / 1000
-        DETAILS[sid] = dict(cached["extra"], automated=bool(meta.get("scheduledTaskId")) and not meta.get("scheduledRunContinued"))
+        DETAILS[sid] = dict(cached["extra"], automated=bool(meta.get("scheduledTaskId")) and not meta.get("scheduledRunContinued"),
+                            named=bool(meta.get("title")) or cached.get("named", True))  # older cache entries: unknown, so keep the title
         RUNNING[sid] = cached["extra"]["running"]
         NEEDS[sid] = bool(meta.get("interruptedAwaitingPerson")) or cached["extra"]["needs"]
         out.append(("Claude", sid, app_title(meta.get("title"), cached["title"]), meta.get("cwd") or cached["cwd"], mt, cached["last"], cached["role"]))
@@ -239,7 +257,7 @@ def scan_codex(cutoff, catalog=None, metadata=None):
         if mt < cutoff:
             continue
         cached = catalog.cached_file(p, stat) if catalog else None
-        if cached and cached.get("parser_version") != 9:
+        if cached and cached.get("parser_version") != PARSER_VERSION:
             cached = None
         if cached is None:
             extra = telemetry.empty()
@@ -282,7 +300,7 @@ def scan_codex(cutoff, catalog=None, metadata=None):
             cached = {"id": sid, "title": clean_title(first_user or "(untitled)"),
                       "last": (last or "")[:16000], "cwd": cwd, "role": role,
                       "running": extra["running"], "sidechain": sidechain,
-                      "extra": telemetry.finish(extra), "parser_version": 9}
+                      "extra": telemetry.finish(extra), "parser_version": PARSER_VERSION}
             if catalog:
                 catalog.cache_file(p, stat, cached)
         sid = cached["id"]
@@ -291,7 +309,7 @@ def scan_codex(cutoff, catalog=None, metadata=None):
             continue
         RUNNING[sid] = cached["running"]
         NEEDS[sid] = cached["extra"]["needs"]
-        DETAILS[sid] = dict(cached["extra"])
+        DETAILS[sid] = dict(cached["extra"], named=bool(meta.get("title")))
         DETAILS[sid]["branch"] = meta.get("git_branch") or DETAILS[sid]["branch"]
         DETAILS[sid]["automated"] = meta.get("thread_source") not in (None, "user", "voice_chat") or meta.get("source") == "exec"
         if not DETAILS[sid]["tokens"] and meta.get("tokens_used"):

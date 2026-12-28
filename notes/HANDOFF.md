@@ -10,18 +10,19 @@ Repo: https://github.com/luisscheibe9-git/Agent-Manager (PUBLIC since 2026-11-05
 ## How to run, restart, test
 - Python: `%USERPROFILE%\AppData\Local\Programs\Python\Python313\python.exe` (`pythonw.exe` for the tray). Plain `python` may not be on PATH in PowerShell.
 - The app starts at sign-in from Task Scheduler task **Chat Inbox** (logon trigger plus a 5-minute repeat, IgnoreNew) running `pythonw tray.py`. Restart: kill `pythonw.exe` processes whose command line contains `Chat_Inbox`, wait 2 s, `Start-ScheduledTask 'Chat Inbox'`, wait about 30 s (first scan re-parses logs). Check `http://127.0.0.1:8765/api/state`.
-- Tests: `python -X utf8 -m unittest test_inbox test_dashboard test_todo test_t3_sessions test_black_launcher` (58 pass). Windows temp-file cleanup occasionally makes one test flake; rerun.
+- Tests: `python -X utf8 -m unittest test_inbox test_dashboard test_todo test_t3_sessions test_black_launcher test_summaries` (67 pass). Windows temp-file cleanup occasionally makes one test flake; rerun.
 - JS check: `node --check web/app.js`.
 - Page files in `web/` are served fresh; `/api/state` returns a `build` id and open windows reload themselves when it changes (a window opened before that feature needs one Ctrl+R).
 - Verify UI in the Browser pane at `http://localhost:8765`. **Never click Done / Snooze / reorder on the real list while testing** (an earlier test woke a snoozed chat of Luis's). For mutation tests run a copy: copy `chat_catalog.sqlite3*`, `read_state.json`, `pins.json` to a temp dir, then `AGENT_MANAGER_DATA_DIR=<dir> AGENT_MANAGER_PORT=8791 python inbox.py --no-browser` and use `localhost:8791`. If you must touch real data through the API, undo it afterwards.
 
 ## Files
-- `inbox.py` HTTP server (`H` handler, allowed POST action names list), transcript scanners (`scan_claude`, `scan_codex`), title cleaning (`clean_title`, `app_title`), parser cache (`parser_version` currently 9; bump it when parsed fields change).
+- `inbox.py` HTTP server (`H` handler, allowed POST action names list), transcript scanners (`scan_claude`, `scan_codex`), title cleaning (`clean_title`, `app_title`), parser cache (`PARSER_VERSION`, currently 9; avoid bumping it, see the 2026-12-23 section of `NOTES.md`).
 - `dashboard.py` snapshot (`snapshot`, rows), background refresher + cache (`start_refresher`, `cached_snapshot`), actions and writer queue (`action`, `_preview`, `_apply`, `_idea_action`, `_reorder_chats`), usage estimates (`five_hour_limit`, `context_window`), project hues (`project_hues`), reminders (`notify_due`), `freeze_focus_reads`.
+- `summaries.py` background AI titles, summaries and next steps (Terra or Haiku through their CLIs); details in the last section of `NOTES.md`.
 - `telemetry.py` per-chat details from transcripts: tokens, usage buckets (5-minute, kept 60 days), limit-hit detection, needs/working state.
 - `t3_sessions.py` read-only scan of T3 Code's SQLite for membership and the unresolved list.
 - `catalog.py` SQLite catalog and settings store. `tray.py` tray icon, server thread, window launching. `taskbar.py` Windows badge and window helpers. `black_launcher.py` launcher for worktrees. `web/` index.html, app.js, styles.css. `tools/` QA and hook helpers. `chat-inbox-mod/` Claude Code mod (status unknown). `notes/` docs and synthetic screenshots.
-- Data (gitignored): `read_state.json`, `pins.json`, `chat_catalog.sqlite3`, `inbox.log`, `chrome_profile/`. Catalog settings keys: `preferences`, `todo_decisions`, `archived`, `ideas`, `snoozes`, `chat_order`, `project_colors`, `focus_reads_frozen`, plus tables for hooks, reminders, sessions, file cache.
+- Data (gitignored): `read_state.json`, `pins.json`, `chat_catalog.sqlite3`, `inbox.log`, `chrome_profile/`. Catalog settings keys: `preferences`, `todo_decisions`, `archived`, `ideas`, `snoozes`, `chat_order`, `project_colors`, `ai_summaries`, `focus_reads_frozen`, plus tables for hooks, reminders, sessions, file cache.
 
 ## Behavior as built (decisions Luis made)
 - A chat leaves the to-do list ONLY when he presses Done (or Mark all done). Opening a chat, focusing it in the Claude app, or resuming does not resolve it. New activity after Done (new answer, turn or question) returns it.

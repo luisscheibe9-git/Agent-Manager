@@ -81,10 +81,15 @@ function usageHTML(row) {
   chips.push(`<span class="chip five" title="Estimated share of your 5-hour limit this chat used in the last 5 hours${limit?' (limit estimated at '+compact(limit)+' weighted tokens from '+basis+')':''}">Limit ${pct(u.five_hour_pct)}</span>`);
   return `<span class="chips">${chips.join('')}</span>`;
 }
+function previewHTML(row) {
+  if(!row.ai) return `<div class="snippet">${escapeHTML(row.last||'No final answer yet.')}</div>`;
+  const next=row.ai.action?`<p class="next"><b>Next</b> ${escapeHTML(row.ai.action)}</p>`:'';
+  return `<div class="snippet ai" title="${escapeHTML((row.last||'').slice(0,900))}"><p>${escapeHTML(row.ai.summary)}</p>${next}</div>`;
+}
 function rowHTML(row) {
   const id=escapeHTML(row.id), href=row.managed_by_t3?'':safeLink(row.href), details=row.details||{};
   const title=href ? `<a class="title" href="${escapeHTML(href)}" title="${escapeHTML(row.title)}" data-action="open">${escapeHTML(row.title)}</a>` : `<span class="title" title="${escapeHTML(row.title)}">${escapeHTML(row.title)}</span>`;
-  return `<article class="row hued ${row.source==='Claude'?'Claude':'Codex'} ${escapeHTML(row.state)} ${row.managed_by_t3?'t3':''}" style="--hue:${Number(row.hue)||0}" data-id="${id}" tabindex="0" aria-label="${escapeHTML(row.title)}, ${escapeHTML(labels[row.state]||row.state)}"><div class="top"><span class="grip" draggable="true" title="Drag to reorder" aria-hidden="true">⋮⋮</span><i class="dot" aria-hidden="true"></i>${title}${usageHTML(row)}<div class="actions"><button class="down-btn" type="button" data-action="to-bottom" title="Send to the bottom of the list" aria-label="Send ${escapeHTML(row.title)} to the bottom of the list">↓</button><button class="pin-btn" data-action="pin" aria-label="${row.pinned?'Unpin':'Pin'} ${escapeHTML(row.title)}" aria-pressed="${row.pinned}">${row.pinned?'◆ Pinned':'◇ Pin'}</button><button class="done-btn${row.read?' undo':''}" data-action="read" aria-label="${row.read?'Return to to-do':'Mark done'} ${escapeHTML(row.title)}">${row.read?'↶ To-do':'<span class="check">✓</span> Done'}</button></div></div><div class="snippet-wrap"><div class="snippet">${escapeHTML(row.last||'No final answer yet.')}</div><time class="stamp">${escapeHTML(when(row.updated_at))}</time></div></article>`;
+  return `<article class="row hued ${row.source==='Claude'?'Claude':'Codex'} ${escapeHTML(row.state)} ${row.managed_by_t3?'t3':''}" style="--hue:${Number(row.hue)||0}" data-id="${id}" tabindex="0" aria-label="${escapeHTML(row.title)}, ${escapeHTML(labels[row.state]||row.state)}"><div class="top"><span class="grip" draggable="true" title="Drag to reorder" aria-hidden="true">⋮⋮</span><i class="dot" aria-hidden="true"></i>${title}${usageHTML(row)}<div class="actions"><button class="down-btn" type="button" data-action="to-bottom" title="Send to the bottom of the list" aria-label="Send ${escapeHTML(row.title)} to the bottom of the list">↓</button><button class="pin-btn" data-action="pin" aria-label="${row.pinned?'Unpin':'Pin'} ${escapeHTML(row.title)}" aria-pressed="${row.pinned}">${row.pinned?'◆ Pinned':'◇ Pin'}</button><button class="done-btn${row.read?' undo':''}" data-action="read" aria-label="${row.read?'Return to to-do':'Mark done'} ${escapeHTML(row.title)}">${row.read?'↶ To-do':'<span class="check">✓</span> Done'}</button></div></div><div class="snippet-wrap">${previewHTML(row)}<time class="stamp">${escapeHTML(when(row.updated_at))}</time></div></article>`;
 }
 const RECENT_DAYS=7, RECENT_MAX=15;
 function doneHTML(row) {
@@ -186,7 +191,7 @@ function render(force=false) {
   const count=state.counts.todo;
   $('unread-count').textContent=count; $('unread-count').classList.toggle('zero',count===0);
   document.title=(count?'('+count+') ':'')+(state.title==='Agent Manager'?'Chat inbox':state.title||'Chat inbox');
-  const filtered=chats.filter(row=>(!project||row.project_key===project)&&(!query||(row.title+' '+row.project+' '+row.last).toLocaleLowerCase().includes(query.toLocaleLowerCase())));
+  const filtered=chats.filter(row=>(!project||row.project_key===project)&&(!query||(row.title+' '+row.project+' '+row.last+' '+(row.ai?row.ai.summary+' '+row.ai.action:'')).toLocaleLowerCase().includes(query.toLocaleLowerCase())));
   const rows=filtered.filter(row=>!row.managed_by_t3&&(showAll||(!row.read&&!row.automated&&!isSnoozed(row)))), t3=filtered.filter(row=>row.managed_by_t3);
   const t3open=state.t3?.unresolved||[];
   $('t3-section').hidden=!t3open.length; $('t3-summary').textContent=t3open.length+' unresolved T3 Code chat'+(t3open.length===1?'':'s');
@@ -279,10 +284,11 @@ $('settings-open').onclick=()=>{
   const prefs=state.settings;
   $('five-limit').value=prefs.five_hour_limit_tokens||0; $('reminders').checked=prefs.reminders_enabled; $('keep-taskbar').checked=prefs.keep_taskbar;
   for(const [id,value] of [['reminder-delay',prefs.reminder_delay_seconds],['settle-days',prefs.settle_days]]) { if(![...$(id).options].some(option=>option.value===String(value))) $(id).add(new Option(String(value),String(value))); $(id).value=String(value); }
+  $('summary-model').value=prefs.summary_model;
   $('settings').showModal();
 };
 $('settings-close').onclick=()=>$('settings').close();
-$('settings-form').onsubmit=async event=>{event.preventDefault();const saved=await mutate('settings',{reminders_enabled:$('reminders').checked,reminder_delay_seconds:Number($('reminder-delay').value),keep_taskbar:$('keep-taskbar').checked,settle_days:Number($('settle-days').value),five_hour_limit_tokens:Math.max(0,Math.round(Number($('five-limit').value)||0))},'Preferences saved');if(saved)$('settings').close();};
+$('settings-form').onsubmit=async event=>{event.preventDefault();const saved=await mutate('settings',{reminders_enabled:$('reminders').checked,reminder_delay_seconds:Number($('reminder-delay').value),keep_taskbar:$('keep-taskbar').checked,settle_days:Number($('settle-days').value),summary_model:$('summary-model').value,five_hour_limit_tokens:Math.max(0,Math.round(Number($('five-limit').value)||0))},'Preferences saved');if(saved)$('settings').close();};
 $('notification-test').onclick=()=>mutate('test-notification',{},'Notification requested');
 document.addEventListener('keydown',event=>{if($('settings').open)return;if(event.key==='Escape'){query='';$('search').value='';storage.set('query','');$('search').blur();render();}else if(event.key==='/'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.target.matches('input,select,textarea')){event.preventDefault();if(!panelOpen){panelOpen=true;storage.set('panel','1');applyPanel();}$('search').focus();}});
 refresh();
